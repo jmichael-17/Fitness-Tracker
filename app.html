@@ -1487,6 +1487,7 @@ function pullVerdict(now,was,tail){
   if(now>was) return {cls:'up',text:(now<=0?d+'less assist':was>=0?d+'more added weight':'Up from '+pullText(was)+' to '+pullText(now))+tail};
   return {cls:'flat',text:(was<=0?d+'more assist'+tail+'. Work it back down.':now>=0?d+'less added weight'+tail:'Down from '+pullText(was)+' to '+pullText(now)+tail+'. Work it back up.')};
 }
+function nearRange(d,g){return !!g&&d.sets.every(function(x){return x.reps>=repFloor(g)})}
 function inRange(d,g){return !!g&&d.sets.every(function(x){return x.reps>=g.lo})}
 function liveVerdict(last,prev,g){
   var n=last.sets.length, plural=function(x){return Math.abs(x)===1?' rep':' reps'};
@@ -1498,7 +1499,7 @@ function liveVerdict(last,prev,g){
   var ps=prev.sets.slice(0,n), dr=sumReps(last)-ps.reduce(function(a,x){return a+x.reps},0);
   var label=(n===1?'Set 1':'First '+n+' sets')+(prev.sets.length<n?' (bonus set)':'');
   if(dr>0) return {cls:'up',text:label+': +'+n1(dr)+plural(dr)+' vs last time'};
-  if(dr<0) return daysOff(prev.date,last.date)?{cls:'flat',text:label+': \u2212'+n1(-dr)+plural(dr)+' after '+daysOff(prev.date,last.date)+' days off'}:inRange(last,g)?{cls:'flat',text:label+': \u2212'+n1(-dr)+plural(dr)+' vs last time, still in range'}:{cls:'down',text:label+': \u2212'+n1(-dr)+plural(dr)+' vs last time'};
+  if(dr<0) return daysOff(prev.date,last.date)?{cls:'flat',text:label+': \u2212'+n1(-dr)+plural(dr)+' after '+daysOff(prev.date,last.date)+' days off'}:inRange(last,g)?{cls:'flat',text:label+': \u2212'+n1(-dr)+plural(dr)+' vs last time, still in range'}:nearRange(last,g)?{cls:'flat',text:label+': \u2212'+n1(-dr)+plural(dr)+' vs last time, just under range'}:{cls:'down',text:label+': \u2212'+n1(-dr)+plural(dr)+' vs last time'};
   return {cls:'flat',text:label+': even with last time'};
 }
 function verdict(e,last,prev){
@@ -1508,6 +1509,7 @@ function verdict(e,last,prev){
   if(g&&topSets.length&&topSets.every(function(r){return r>=g.hi})) return {cls:'up',text:'Top of range on every set. '+(!dayPull(last)||top>0?'Add weight next time.':top<0?'Cut the assist next time.':'All bodyweight, so start adding weight.')};
   if(!prev) return {cls:'info',text:'First session logged'};
   var dw=top-prev.top;
+  if(dw<=0&&dayTooHeavy(last,g)) return {cls:'down',text:'Too heavy for '+g.lo+'+ reps, so go lighter'};
   if(dayPull(last)&&dw){
     var pv=pullVerdict(top,prev.top,'');
     if(dw>0&&dayTooHeavy(last,g)) return {cls:'down',text:pv.text+', but too heavy for '+g.lo+'+ reps'};
@@ -1522,7 +1524,7 @@ function verdict(e,last,prev){
   var dr=sumReps(last)-sumReps(prev), rp=Math.abs(dr)===1?' rep':' reps';
   if(dr>0) return {cls:'up',text:'+'+n1(dr)+rp+' vs last time'};
   if(dr<0&&daysOff(prev.date,last.date)) return {cls:'flat',text:'\u2212'+n1(-dr)+rp+' after '+daysOff(prev.date,last.date)+' days off'};
-  if(dr<0) return last.sets.length>=prev.sets.length&&inRange(last,g)?{cls:'flat',text:'−'+n1(-dr)+rp+' vs last time, every set still in range'}:{cls:'down',text:'−'+n1(-dr)+rp+' vs last time'};
+  if(dr<0) return last.sets.length>=prev.sets.length&&inRange(last,g)?{cls:'flat',text:'−'+n1(-dr)+rp+' vs last time, every set still in range'}:last.sets.length>=prev.sets.length&&nearRange(last,g)?{cls:'flat',text:'−'+n1(-dr)+rp+' vs last time, just under range'}:{cls:'down',text:'−'+n1(-dr)+rp+' vs last time'};
   return {cls:'flat',text:'Same as last time'};
 }
 function setChips(d,g,prev){
@@ -2107,9 +2109,9 @@ function prevSession(ex,slotId,date){
   return {date:d,sets:sets};
 }
 function lbText(o,ex){return isPull(ex)?pullText(loadOf(o,ex)):o.bw?'bodyweight':num(o.lb,o.lb%1?1:0)+' lb'}
-/* Jason's rule: on a goal of 6+ reps, under 5 is too heavy; 5 is low but worth repeating.
-   On heavier goals (like 3-5), one rep short is fine and two or more short is too heavy. */
-function repFloor(g){return g.lo>=6?5:Math.max(1,g.lo-1)}
+/* Jason's rule, by the bottom of the goal range. Below the floor is a fail (go lighter); floor to range is a near miss (push harder).
+   8 or more: up to 2 reps short is a near miss. 6 or 7: 5 reps is. 5 or less: 1 rep short is. */
+function repFloor(g){return g.lo>=8?g.lo-2:g.lo>=6?5:Math.max(1,g.lo-1)}
 function tooLow(reps,g){return !!g&&reps<repFloor(g)}
 var LAYOFF=10;
 function daysOff(prevDate,date){var n=dayNum(date)-dayNum(prevDate); return n>=LAYOFF?n:0}
@@ -2145,10 +2147,14 @@ function judge(idx,wt,reps,prev,g,ex,date){
   var j=judgeSet(idx,wt,reps,prev,g,ex), load=loadOf(wt,ex), hist=setHistory(ex), p=prev&&prev.sets[idx];
   var ms=milestone(ex,load,reps,hist,date); if(ms) return {k:ms.k,tone:'up',sub:j.sub+' '+ms.text};
   var jump=p&&load>loadOf(p,p.ex), off=prev?daysOff(prev.date,date):0;
-  if(jump&&tooLow(reps,g)) return {k:'tooHeavy',tone:'down',sub:j.sub+' Too heavy for a '+g.lo+(g.hi>g.lo?'-'+g.hi:'')+' goal.'};
+  if(jump&&tooLow(reps,g)) return {k:'tooHeavy',tone:'down',sub:j.sub+' Too heavy for your '+g.lo+(g.hi>g.lo?'-'+g.hi:'')+' goal.'};
   var n=isRecord(ex,load,reps,hist,date); if(n) return {k:'pr',tone:'up',sub:j.sub+' Your best of '+(n+1)+' sessions.'};
   if(jump&&g&&reps<g.lo) return {k:'heavyLow',tone:'flat',sub:j.sub+' Next time, get '+g.lo+'.'};
   if(off&&['less','lessOk','lighter','pullLighter','assistMore'].indexOf(j.k)>=0) return {k:'comeback',tone:'flat',sub:j.sub+' '+off+' days since your last one.'};
+  /* Same or less weight and no better than last time: the rep floor decides between a fail and a near miss. */
+  var down=['less','same','lighter','pullLighter','assistMore'].indexOf(j.k)>=0;
+  if((down||j.k==='first')&&tooLow(reps,g)) return {k:'fail',tone:'down',sub:j.sub+' Too heavy for your '+g.lo+(g.hi>g.lo?'-'+g.hi:'')+' goal, so go lighter.'};
+  if(down&&g&&reps<g.lo) return {k:'nearMiss',tone:'flat',sub:j.sub+' Push for '+g.lo+'.'};
   return j;
 }
 function loadText(v,d){return dayPull(d)?pullText(v):v?n1(v)+' lb':'bodyweight'}
@@ -2240,7 +2246,9 @@ var LINES={
   recapDown:["Off day. They happen. What you do next time is the part that counts.", "Not your finest, but you finished, and quitters don't get recaps. Now go get it back.", "Last time won this round. You've got a rematch booked, so eat and sleep like you mean it.", "Rough lift. Shake it off, don't carry that shit into the next one.", "Down today. Log it, learn it, then come back pissed off.", "The numbers slipped. You didn't. Fix it next session.", "That one stung. Good. Remember it when you're under the bar next time.", "Ugly lift, honest log. That's how you get better, you tough bastard."],
   recapHeavy:["Too much weight, not enough reps. Drop it, own it, then climb back up.", "The weight wore you today. Next time, you wear it. Go lighter.", "Taking weight off isn't weak. Grinding out garbage reps is. Bring it down.", "That load's on your to-do list, not your warm-up list. Step back and build.", "Smart lifters back off and come back. Dumb ones get hurt. Be smart, you big idiot.", "Good fight, wrong weight class. Drop down and win a few."],
   plateau:["Three sessions, same damn spot. This weight is starting to charge you rent. Move.", "You and this number have gotten way too comfortable. Break up with it.", "Stuck in the mud three sessions running. We don't need a miracle, we need one rep.", "Same wall, third time. Stop headbutting it and take one brick out.", "Groundhog Day, but sweatier. One extra rep ends the loop.", "Plateau spotted. Everyone hits them. Only lazy bastards move in.", "Three sessions flat. Sleep more, eat more, rest longer, then steal one fucking rep.", "This weight thinks it has you figured out. One more rep and it shits itself."],
-  recapFirst:["First session in the books. Now we've got something to beat.", "Baseline set. Next time, we start talking shit about it.", "Lift logged, starting line drawn. Off you go, you beautiful bastard.", "That's day one on this lift. Every monster has one.", "Done. Remember these numbers, because you're about to embarrass them."]
+  recapFirst:["First session in the books. Now we've got something to beat.", "Baseline set. Next time, we start talking shit about it.", "Lift logged, starting line drawn. Off you go, you beautiful bastard.", "That's day one on this lift. Every monster has one.", "Done. Remember these numbers, because you're about to embarrass them."],
+  fail:["That weight's bullying you. Take some off and bully it back.", "Way under the range. Strip some weight and give me real reps.", "Nope. Too heavy today, tough guy. Go lighter and do it right.", "That set died young. Lighten the load and raise the next one properly.", "You're wrestling the weight, not lifting it. Bring it down a notch.", "Not even close, champ. Drop the weight, keep the attitude.", "The range is up there and you're way the hell down here. Go lighter.", "That's a fail, and the fix is free: less weight, more reps, shut up, go.", "Put the ego back on the rack with some of that weight. Again.", "Weak-ass rep count, wrong-ass weight. Fix the second one and the first follows.", "You got pinned by your own ambition. Scale it back and hit the range.", "That load is writing checks your muscles can't cash today. Go down.", "Short by a mile. Lighter weight, full range, zero excuses. Move.", "This weight beat your ass. No shame. Drop it, then come back for revenge."],
+  nearMiss:["Just under the range. That's solid work, but the range is right fucking there. Grab it.", "So close. One more ugly rep and you're in. Find it next set.", "Good set, knocking on the door. Next one, kick it in.", "You're a rep or two out. That's not weakness, that's unfinished business.", "Solid effort, just short. Dig deeper, I know there's another one in there.", "Right on the edge of the range. Lean in, you stubborn bastard.", "Almost. I hate almost. You hate almost. Go get the damn rep.", "That's honest work at an honest weight. Now fight for the bottom of that range.", "Keep the weight, find the rep. You're this fucking close.", "A hair under. Longer rest, bigger breath, meaner set. Go.", "You're in the neighborhood. Next set, I want you inside the house.", "Not a fail, not a win. Push harder and make it a win.", "The range is one good grind away. Grind, damn it.", "Strong work, short count. Next set you don't rack it until the range says so."]
 };
 function showMsg(o){
   var box=$('#gm'); if(!box) return;
@@ -2277,7 +2285,7 @@ function showGame(j,hold){
   showMsg({tone:j.tone,title:line,sub:j.sub,hold:hold||holdFor(line+' '+(j.sub||''))});
 }
 /* In a superset the headline goes to the first match here: big wins, then drops, then everything else. Both lifts are always listed under it. */
-var PRI=['msPlate','msAdded','msFullBW','pr','tooHeavy','less','lessOk','recapHeavy','plateau','recapDown','heavyLow','pullTop','assistTop','bwTop','top','pullHeavier','heavier','assistLess','bonus','more','assistMore','pullLighter','lighter','comeback','same','recapFlat','recapUp','first','recapFirst'];
+var PRI=['msPlate','msAdded','msFullBW','pr','tooHeavy','fail','less','nearMiss','lessOk','recapHeavy','plateau','recapDown','heavyLow','pullTop','assistTop','bwTop','top','pullHeavier','heavier','assistLess','bonus','more','assistMore','pullLighter','lighter','comeback','same','recapFlat','recapUp','first','recapFirst'];
 function showGameMulti(list,hold){
   list=list.filter(function(x){return x.j});
   if(!list.length) return;
