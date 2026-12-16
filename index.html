@@ -183,6 +183,7 @@ td.r,th.r{text-align:right;padding-right:0}
 .lift{border:3px solid var(--line);border-radius:18px;padding:14px;box-shadow:4px 4px 0 var(--shadow);background:var(--card);display:flex;flex-direction:column;gap:8px;min-width:0}
 .lift h3{font-size:19px;overflow-wrap:anywhere}
 .lift .last{font-size:15px}
+.lift .nextup{font-size:14px;margin-top:8px}
 .lift .prev{font-size:13px;color:var(--muted)}
 .lift .spark{display:block;max-width:100%}
 .day{margin-top:14px}
@@ -1517,7 +1518,7 @@ function liveVerdict(last,prev,g){
   var ps=prev.sets.slice(0,n), dr=sumReps(last)-ps.reduce(function(a,x){return a+x.reps},0);
   var label=(n===1?'Set 1':'First '+n+' sets')+(prev.sets.length<n?' (bonus set)':'');
   if(dr>0) return {cls:'up',text:label+': +'+n1(dr)+plural(dr)+' vs last time'};
-  if(dr<0) return inRange(last,g)?{cls:'flat',text:label+': \u2212'+n1(-dr)+plural(dr)+' vs last time, still in range'}:{cls:'down',text:label+': \u2212'+n1(-dr)+plural(dr)+' vs last time'};
+  if(dr<0) return daysOff(prev.date,last.date)?{cls:'flat',text:label+': \u2212'+n1(-dr)+plural(dr)+' after '+daysOff(prev.date,last.date)+' days off'}:inRange(last,g)?{cls:'flat',text:label+': \u2212'+n1(-dr)+plural(dr)+' vs last time, still in range'}:{cls:'down',text:label+': \u2212'+n1(-dr)+plural(dr)+' vs last time'};
   return {cls:'flat',text:label+': even with last time'};
 }
 function verdict(e,last,prev){
@@ -1529,16 +1530,19 @@ function verdict(e,last,prev){
   var dw=top-prev.top;
   if(dayPull(last)&&dw){
     var pv=pullVerdict(top,prev.top,'');
+    if(dw>0&&dayTooHeavy(last,g)) return {cls:'down',text:pv.text+', but too heavy for '+g.lo+'+ reps'};
     return dw>0&&g&&topSets.some(function(r){return r<g.lo})?{cls:'flat',text:pv.text+', some sets under '+g.lo+' reps'}:pv;
   }
+  if(dw>0&&dayTooHeavy(last,g)) return {cls:'down',text:'Weight up '+n1(dw)+' lb, but too heavy for '+g.lo+'+ reps'};
   if(dw>0){
     var low=g&&topSets.some(function(r){return r<g.lo});
     return low?{cls:'flat',text:'Weight up '+n1(dw)+' lb, some sets under '+g.lo+' reps'}:{cls:'up',text:'Weight up '+n1(dw)+' lb'};
   }
   if(dw<0) return {cls:'flat',text:'Weight down '+n1(-dw)+' lb'};
-  var dr=sumReps(last)-sumReps(prev);
-  if(dr>0) return {cls:'up',text:'+'+n1(dr)+' reps vs last time'};
-  if(dr<0) return last.sets.length>=prev.sets.length&&inRange(last,g)?{cls:'flat',text:'−'+n1(-dr)+' reps vs last time, every set still in range'}:{cls:'down',text:'−'+n1(-dr)+' reps vs last time'};
+  var dr=sumReps(last)-sumReps(prev), rp=Math.abs(dr)===1?' rep':' reps';
+  if(dr>0) return {cls:'up',text:'+'+n1(dr)+rp+' vs last time'};
+  if(dr<0&&daysOff(prev.date,last.date)) return {cls:'flat',text:'\u2212'+n1(-dr)+rp+' after '+daysOff(prev.date,last.date)+' days off'};
+  if(dr<0) return last.sets.length>=prev.sets.length&&inRange(last,g)?{cls:'flat',text:'−'+n1(-dr)+rp+' vs last time, every set still in range'}:{cls:'down',text:'−'+n1(-dr)+rp+' vs last time'};
   return {cls:'flat',text:'Same as last time'};
 }
 function setChips(d,g,prev){
@@ -1577,7 +1581,7 @@ function buildCards(showDay){
     var eyebrow=(e.goal?'Goal '+e.goal:'Lift')+(showDay&&pl.dayId?' · '+dayShort(pl.dayId):'');
     var el=h('div',{class:'lift'},
       h('div',null,h('div',{class:'eyebrow'},eyebrow),h('h3',null,e.name)),
-      h('div',null,h('span',{class:'pill wrap '+v.cls},v.text)),
+      h('div',null,h('span',{class:'pill wrap '+v.cls},v.text),liveNow?null:h('div',{class:'nextup'},isPlateau(L,L.length-1,gl)?'No new reps in 3 sessions. ':'',h('b',null,'Next: '),nextTarget(e,L.length-1))),
       h('div',{class:'sess'},h('div',{class:'sl'},'Latest · '+sessLabel(last,e)),setChips(last,gl,pastPrev)),
       pastPrev?h('div',{class:'sess'},h('div',{class:'sl'},'Before · '+sessLabel(prev,e)),setChips(pastPrev,null,null)):null,
       stats,
@@ -2123,6 +2127,92 @@ function prevSession(ex,slotId,date){
   return {date:d,sets:sets};
 }
 function lbText(o,ex){return isPull(ex)?pullText(loadOf(o,ex)):o.bw?'bodyweight':num(o.lb,o.lb%1?1:0)+' lb'}
+/* Jason's rule: on a goal of 6+ reps, under 5 is too heavy; 5 is low but worth repeating.
+   On heavier goals (like 3-5), one rep short is fine and two or more short is too heavy. */
+function repFloor(g){return g.lo>=6?5:Math.max(1,g.lo-1)}
+function tooLow(reps,g){return !!g&&reps<repFloor(g)}
+var LAYOFF=10;
+function daysOff(prevDate,date){var n=dayNum(date)-dayNum(prevDate); return n>=LAYOFF?n:0}
+/* Every set already logged for this lift, on the same load scale the comparisons use. */
+function setHistory(ex){
+  var nm=norm(ex), out={sets:[],days:{}};
+  state.workouts.forEach(function(w){if(norm(w.exercise)===nm) w.reps.forEach(function(x){out.sets.push({load:loadOf(w,ex),reps:x}); out.days[w.date]=1})});
+  return out;
+}
+function isRecord(ex,load,reps,hist,date){
+  var n=Object.keys(hist.days).filter(function(d){return d!==date}).length;
+  if(n<3||!reps) return 0;
+  var best;
+  if(!isPull(ex)&&load>0){
+    best=hist.sets.reduce(function(m,x){return Math.max(m,x.load*(1+x.reps/30))},0);
+    return load*(1+reps/30)>best+1e-9?n:0;
+  }
+  best=hist.sets.reduce(function(m,x){return Math.max(m,x.load)},-Infinity);
+  if(load!==best) return load>best?n:0;
+  return hist.sets.every(function(x){return x.load<load||x.reps<reps})?n:0;
+}
+function isBarLift(n){return /\b(bench|squats?|deadlifts?|overhead press|ohp)\b/i.test(n)&&!/\b(db|dbs|dumbbells?|smith|hack|machine|goblet|split|cable|pulse)\b/i.test(n)}
+function milestone(ex,load,reps,hist,date){
+  if(!reps||!Object.keys(hist.days).some(function(d){return d!==date})) return null;
+  var best=hist.sets.reduce(function(m,x){return Math.max(m,x.load)},-Infinity);
+  if(isPull(ex)) return load>0&&best<=0?{k:'msAdded',text:'First weighted pull-up.'}:null;
+  if(!isBarLift(ex)) return null;
+  for(var p=6;p>0;p--){var at=45+90*p; if(load>=at) return best<at?{k:'msPlate',text:'First time at '+at+' lb, '+p+(p>1?' plates':' plate')+' a side.'}:null}
+  return null;
+}
+/* judgeSet compares with last time; this layers on the bigger picture: milestones, too heavy, records and time off. */
+function judge(idx,wt,reps,prev,g,ex,date){
+  var j=judgeSet(idx,wt,reps,prev,g,ex), load=loadOf(wt,ex), hist=setHistory(ex), p=prev&&prev.sets[idx];
+  var ms=milestone(ex,load,reps,hist,date); if(ms) return {k:ms.k,tone:'up',sub:j.sub+' '+ms.text};
+  var jump=p&&load>loadOf(p,p.ex), off=prev?daysOff(prev.date,date):0;
+  if(jump&&tooLow(reps,g)) return {k:'tooHeavy',tone:'down',sub:j.sub+' Too heavy for a '+g.lo+(g.hi>g.lo?'-'+g.hi:'')+' goal.'};
+  var n=isRecord(ex,load,reps,hist,date); if(n) return {k:'pr',tone:'up',sub:j.sub+' Your best of '+(n+1)+' sessions.'};
+  if(jump&&g&&reps<g.lo) return {k:'heavyLow',tone:'flat',sub:j.sub+' Next time, get '+g.lo+'.'};
+  if(off&&['less','lessOk','lighter','pullLighter','assistMore'].indexOf(j.k)>=0) return {k:'comeback',tone:'flat',sub:j.sub+' '+off+' days since your last one.'};
+  return j;
+}
+function loadText(v,d){return dayPull(d)?pullText(v):v?n1(v)+' lb':'bodyweight'}
+function topReps(d){var out=[]; d.sets.forEach(function(x,i){if(x.lb===d.top) out.push({n:i+1,reps:x.reps})}); return out}
+function dayTooHeavy(d,g){var t=topReps(d); return !!g&&t.filter(function(x){return tooLow(x.reps,g)}).length*2>=t.length}
+/* No net progress across three sessions in a row at the same weight, without skipping sets or a long break. */
+function isPlateau(L,i,g){
+  if(i<2) return false;
+  var a=L[i-2], b=L[i-1], c=L[i];
+  return a.top===b.top&&b.top===c.top&&b.sets.length>=a.sets.length&&c.sets.length>=a.sets.length&&
+    sumReps(b)<=sumReps(a)&&sumReps(c)<=sumReps(b)&&!daysOff(a.date,b.date)&&!daysOff(b.date,c.date)&&
+    !(g&&topReps(c).every(function(x){return x.reps>=g.hi}));
+}
+function nextTarget(e,i){
+  var L=e.list, d=L[i], g=parseGoal(e.goal), t=topReps(d), top=d.top, pu=dayPull(d), at=loadText(top,d);
+  if(!t.length) return '';
+  if(!g) return 'stay at '+at+' and beat '+n1(sumReps(d))+' total reps.';
+  if(t.every(function(x){return x.reps>=g.hi})){
+    if(!top&&!pu) return 'add a rep or some weight.';
+    var up=top<0?Math.min(0,top+5):top+5;
+    return (top<0&&up===0?'go for full bodyweight.':'try '+loadText(up,d)+(pu?'':' (or the next size up)')+'.');
+  }
+  if(dayTooHeavy(d,g)){
+    if(!top&&!pu) return 'pick an easier version and build to '+g.lo+' reps.';
+    var pv=L[i-1], dn=pv&&pv.top<top&&(pu||pv.top>0)?pv.top:pu?(top>0?Math.max(0,top-10):top-10):Math.min(top-5,Math.round(top*0.9/5)*5);
+    return !pu&&dn<=0?'go lighter and build to '+g.lo+' reps.':(dn<0?'go back to ':'drop to ')+loadText(dn,d)+' and build back up.';
+  }
+  var lo=t.filter(function(x){return x.reps<g.lo})[0];
+  if(lo) return 'stay at '+at+' and get set '+lo.n+' to '+g.lo+' reps.';
+  var s1=t.filter(function(x){return x.reps<g.hi})[0];
+  return 'stay at '+at+' and get '+(Math.floor(s1.reps)+1)+' on set '+s1.n+'.';
+}
+function recapOf(name,date){
+  var e=groupExercises().filter(function(x){return x.name.toLowerCase()===name.trim().toLowerCase()})[0]; if(!e) return null;
+  var L=e.list, i=L.map(function(d){return d.date}).indexOf(date); if(i<0) return null;
+  var d=L[i], prev=L[i-1], g=parseGoal(e.goal), v=verdict(e,d,prev), k=v.cls==='up'?'recapUp':v.cls==='down'?'recapDown':v.cls==='info'?'recapFirst':'recapFlat', tone=v.cls==='info'?'flat':v.cls;
+  var full=function(x){return x.sets.every(function(y){return y.lb>=0})};
+  if(dayPull(d)&&prev&&full(d)&&d.sets.length>=(g?g.sets:3)&&!L.some(function(x){return x!==d&&full(x)})){k='msFullBW';tone='up'}
+  else if(dayTooHeavy(d,g)){k='recapHeavy';tone='down'}
+  else if(isPlateau(L,i,g)){k='plateau';tone='flat'}
+  else if(prev&&daysOff(prev.date,date)&&v.cls!=='up'){k='comeback';tone='flat'}
+  var n=d.sets.length, sub=n+(n===1?' set, ':' sets, ')+n1(sumReps(d))+' reps, '+(d.sets.some(function(x){return x.lb!==d.top})?'top ':'')+loadText(d.top,d)+'. '+(k==='plateau'?'No new reps in 3 sessions.':v.text+(/\.$/.test(v.text)?'':'.'));
+  return {ex:name,j:{k:k,tone:tone,sub:sub+'\nNext time: '+nextTarget(e,i)}};
+}
 function judgeSet(idx,wt,reps,prev,g,ex){
   var n=idx+1, r=num(reps,reps%1?1:0);
   if(!prev) return {k:'first',tone:'flat',sub:'Set '+n+': '+r+' reps. First time on the books, so this is your baseline.'};
@@ -2157,7 +2247,20 @@ var LINES={
   lessOk:["Couple reps shy of last time, still in range. That's a working set, not a funeral. Now go steal one back.", "Down a touch, but you landed in the range. I'll allow it. Once.", "Still in the zone. Last time was better and we both know it. Next set, prove it.", "Fewer reps, still on target. You didn't fail, you just didn't show off. Show off.", "In range. The job got done. Now do the next one like somebody's watching.", "Not your best, still damn solid. Grab one more rep next set and we're square.", "You dipped, but you didn't drop. Good. Now climb back up, you stubborn bastard.", "Range hit, bragging rights missed. Go get them.", "Still in range, so put the tiny violin away. Rest up and take that rep back.", "A little under last time, nowhere near a bad set. Tighten up and hit it again.", "That set counts. It just doesn't get a trophy. Next one might.", "In the pocket, just not the deep end. One more rep next time, hotshot.", "Last week's you is up by a hair. Don't let that smug prick keep it.", "Still inside the lines. Good discipline. Now color a little harder, damn it.", "You held the range on a tougher day. That's what grown-ass lifting looks like. Keep pushing.", "Down, not out. The range still has your name on it. Go climb it.", "Good set, not a great one. You've got great in there. I've seen the log.", "Off last time's pace, still in the race. Find another gear, big guy."],
   pullHeavier:["You hung extra weight off yourself and still got over the bar. What the fuck are you, a crane?", "More weight on the belt. That thing's swinging low and proud. Hell yeah.", "Your whole damn body wasn't heavy enough, so you brought luggage. Savage.", "Added weight on pull-ups. The bar is bending and so is my opinion of you.", "Strapped on more iron and flew up anyway. Gravity wants a lawyer.", "Heavier belt, same ugly pull face. Gorgeous work.", "You're doing pull-ups with a plate between your legs and somehow making it look good.", "More weight hanging off your hips. Big swinging plate energy.", "You used to borrow help from a machine. Now you're hauling freight. Holy shit.", "Extra iron on board and you still cleared the bar. Your lats need their own zip code.", "Added weight. That pull-up bar is going to need therapy and so are the bolts.", "Bodyweight got boring, so you invited a plate to the party. Filthy. Go again."],
   pullLighter:["Less iron on the belt today. Fine. Make every rep chin-over-bar clean.", "Dropped some weight off the belt. No swinging, no kicking, no bullshit.", "Lighter pull today. Own the dead hang and own the top, then load it back up.", "You left some plates on the floor. They miss you. Go back for them next time.", "Less weight hanging, still hauling your whole ass up there. Respect. Now pull harder.", "Took a plate off. Use it to pull higher, you stubborn bastard.", "Belt's lighter, standards aren't. Full reps or they don't count.", "Backed off the added weight. Rebuild it rep by rep, then come back nasty."],
-  pullTop:["Top of the range with iron hanging off you. Add another plate, you absolute ape.", "Maxed the range on weighted pull-ups. That belt has room for more. I checked.", "Weighted, full range, still smug. Go heavier next time.", "That added weight is just jewelry now. Get something heavier to wear.", "Top reps with a plate on. Most people can't do that with a tailwind. Load it up.", "You've outgrown that plate. Go introduce yourself to its bigger brother.", "Range cleared with weight on. The belt says 'is that all?' Answer it next session.", "Weighted pull-ups, top of the range. Disgustingly strong. Add weight."]
+  pullTop:["Top of the range with iron hanging off you. Add another plate, you absolute ape.", "Maxed the range on weighted pull-ups. That belt has room for more. I checked.", "Weighted, full range, still smug. Go heavier next time.", "That added weight is just jewelry now. Get something heavier to wear.", "Top reps with a plate on. Most people can't do that with a tailwind. Load it up.", "You've outgrown that plate. Go introduce yourself to its bigger brother.", "Range cleared with weight on. The belt says 'is that all?' Answer it next session.", "Weighted pull-ups, top of the range. Disgustingly strong. Add weight."],
+  pr:["Best set you've ever logged. Ever. Holy fucking shit, take a second and enjoy that.", "All-time record. Every old version of you just stood up and clapped, the jealous bastards.", "New personal best! Burn the old logbook, it's obsolete.", "Nobody in your history has ever done that. And I've met all of them.", "That's a lifetime best, you absolute unit. Tell a stranger. Tell everyone.", "Record broken. Somebody get this beautiful bastard a trophy and a sandwich.", "The strongest you've ever been on this lift. Right now. Today. Let that sink the fuck in.", "All-time high. Not last week's best. Your best. Goddamn.", "You just beat every set you've ever done here. Every. Single. One.", "New record, baby! The old one had a good run. Rest in pieces.", "Personal best. I had a joke ready but I'm too damn impressed.", "History made. Population: you, you magnificent freak.", "That's the best set in the whole damn log. Sign it and date it.", "Peak you. Until next time, because we both know you're not done."],
+  tooHeavy:["Bold jump. Your ego lifted that, not your muscles. Back it off.", "That's too damn heavy, hotshot. Leave the ego in the car next time.", "Big number, tiny set. Take some off and earn it properly.", "You skipped a few rungs on the ladder and the ladder noticed. Step back down.", "Love the balls, hate the math. Too heavy. Bring it down.", "That wasn't a set, that was a hostage situation. Lighten it up.", "Your eyes were bigger than your lats. Back off and build up to it.", "Points for courage, none for judgment. Lighter next set.", "You and that weight aren't ready for each other yet. Take it slow, you animal.", "Respect the attempt. Now drop it down and do some actual fucking reps."],
+  heavyLow:["New weight, just shy of the range. I can live with that. Next time, get the missing rep.", "Little low, but you moved it up. Stay right here and hunt that next rep.", "First week at a heavier weight is supposed to suck. Stick with it, stubborn bastard.", "Close enough to smell the range. Same weight next time, and kick the damn door in.", "Heavier and almost there. Don't you dare drop it. Own it.", "Not quite in range, but not scared of it either. One more rep next time.", "You're knocking on the door at this weight. Next time, break the hinges.", "That weight's still new and still rude. Come back and teach it some manners."],
+  comeback:["Been a while, huh? Numbers dip, muscle remembers. Good to have you back, you bastard.", "Rust is coming off. Don't chase the old number today, just do the damn work.", "You took a break and came back. That's the hard part. The reps will follow.", "A little lower after time off. Completely normal. Give it a week and go hunting.", "Look who crawled back to the iron. Missed you, asshole. Keep it clean today.", "Time off costs a few reps. Showing up buys them back. Next set.", "First one back is always ugly. Wear it proudly and keep moving.", "Don't panic over today's number. You're warming up the engine, not racing it.", "Welcome back, stranger. Today we knock the dust off. Next time we knock heads.", "You haven't seen this lift in a while. Be nice today. Be a menace next week."],
+  msAdded:["First weighted pull-up EVER. You used to need a machine for this. Now you're adding plates. Holy shit.", "You just hung weight off yourself and still got up there. Officially out of the beginner pool, you beast.", "First added weight on pull-ups. Frame this fucking day.", "Assist pad, meet the trash. First weighted pull-up, logged. I'm not crying, you're crying."],
+  msFullBW:["An entire session with zero assist. Every set, all you. That's a big fucking deal.", "Full bodyweight pull-ups, start to finish. The pad just lost its job. Savor this one.", "Not one pound of help today. Remember this workout, you magnificent bastard.", "Whole session, whole body, no help. You just graduated. Go eat something ridiculous."],
+  msPlate:["Welcome to a whole new set of plates, you big bastard. That's a real milestone.", "That's one of THE numbers. You hit it. Nobody can ever take that shit away.", "New plate club unlocked. Walk around the gym like you own the place for one full minute.", "People train for years to load that bar. You just lifted it. Goddamn right.", "Big plates, big day. Take the photo, you've earned the vanity."],
+  recapUp:["Lift done, and you walked out better than you walked in. That's the whole fucking point.", "Closed it out with a win. Put it in the books and strut a little.", "Progress made, sweat everywhere. Hell of a lift.", "That's how you finish. Better numbers, worse smell.", "Done and up on last time. Future you is taking notes, and shirtless photos.", "Winner. Wipe down the bench, you animal, and move on.", "Another brick in the wall. A big, sweaty, good-looking wall.", "You came, you lifted, you beat last time. Textbook shit.", "Lift finished, old numbers finished. Next victim.", "Good work. Real work. Now go wreck the next one."],
+  recapFlat:["Done. Not a leap, not a fall. Here's how you win the next one.", "Solid work, no fireworks. Bring matches next time.", "Lift's in the books. You held your ground. Next time, take some.", "Clocked in, did the job. Next time I want overtime.", "Steady as hell. Steady is good. Better is better.", "That's a deposit, not a jackpot. Keep making them, you stubborn bastard.", "Finished. Nothing broken, nothing broken through. You know what to do.", "Respectable. I know you hate that word. Good, use it."],
+  recapDown:["Off day. They happen. What you do next time is the part that counts.", "Not your finest, but you finished, and quitters don't get recaps. Now go get it back.", "Last time won this round. You've got a rematch booked, so eat and sleep like you mean it.", "Rough lift. Shake it off, don't carry that shit into the next one.", "Down today. Log it, learn it, then come back pissed off.", "The numbers slipped. You didn't. Fix it next session.", "That one stung. Good. Remember it when you're under the bar next time.", "Ugly lift, honest log. That's how you get better, you tough bastard."],
+  recapHeavy:["Too much weight, not enough reps. Drop it, own it, then climb back up.", "The weight wore you today. Next time, you wear it. Go lighter.", "Taking weight off isn't weak. Grinding out garbage reps is. Bring it down.", "That load's on your to-do list, not your warm-up list. Step back and build.", "Smart lifters back off and come back. Dumb ones get hurt. Be smart, you big idiot.", "Good fight, wrong weight class. Drop down and win a few."],
+  plateau:["Three sessions, same damn spot. This weight is starting to charge you rent. Move.", "You and this number have gotten way too comfortable. Break up with it.", "Stuck in the mud three sessions running. We don't need a miracle, we need one rep.", "Same wall, third time. Stop headbutting it and take one brick out.", "Groundhog Day, but sweatier. One extra rep ends the loop.", "Plateau spotted. Everyone hits them. Only lazy bastards move in.", "Three sessions flat. Sleep more, eat more, rest longer, then steal one fucking rep.", "This weight thinks it has you figured out. One more rep and it shits itself."],
+  recapFirst:["First session in the books. Now we've got something to beat.", "Baseline set. Next time, we start talking shit about it.", "Lift logged, starting line drawn. Off you go, you beautiful bastard.", "That's day one on this lift. Every monster has one.", "Done. Remember these numbers, because you're about to embarrass them."]
 };
 function showMsg(o){
   var box=$('#gm'); if(!box) return;
@@ -2188,20 +2291,22 @@ function drawLine(k,pool){
   try{localStorage.setItem('fit-msgseen',JSON.stringify(b))}catch(e){}
   return pool[pick];
 }
-function showGame(j){
+function showGame(j,hold){
   if(!j) return;
   var line=drawLine(j.k);
-  showMsg({tone:j.tone,title:line,sub:j.sub,hold:holdFor(line+' '+(j.sub||''))});
+  showMsg({tone:j.tone,title:line,sub:j.sub,hold:hold||holdFor(line+' '+(j.sub||''))});
 }
-function showGameMulti(list){
+/* In a superset the headline goes to the first match here: big wins, then drops, then everything else. Both lifts are always listed under it. */
+var PRI=['msPlate','msAdded','msFullBW','pr','tooHeavy','less','lessOk','recapHeavy','plateau','recapDown','heavyLow','pullTop','assistTop','bwTop','top','pullHeavier','heavier','assistLess','bonus','more','assistMore','pullLighter','lighter','comeback','same','recapFlat','recapUp','first','recapFirst'];
+function showGameMulti(list,hold){
   list=list.filter(function(x){return x.j});
   if(!list.length) return;
-  if(list.length===1) return showGame(list[0].j);
-  var pri={less:0,top:1,heavier:2,bonus:3,more:4,lighter:5,same:6,first:7,assistTop:1,bwTop:1,pullTop:1,assistLess:2,pullHeavier:2,assistMore:5,pullLighter:5,lessOk:8};
-  var pick=list.slice().sort(function(a,b){return (pri[a.j.k]||9)-(pri[b.j.k]||9)})[0].j;
+  if(list.length===1) return showGame(list[0].j,hold);
+  var rank=function(x){var n=PRI.indexOf(x.j.k); return n<0?99:n};
+  var pick=list.slice().sort(function(a,b){return rank(a)-rank(b)})[0].j;
   var sub=list.map(function(x){return shortName(x.ex)+' \u00b7 '+x.j.sub}).join('\n');
   var line=drawLine(pick.k);
-  showMsg({tone:pick.tone,title:line,sub:sub,hold:holdFor(line+' '+sub)});
+  showMsg({tone:pick.tone,title:line,sub:sub,hold:hold||holdFor(line+' '+sub)});
 }
 function logSet(){
   if(blocked()) return;
@@ -2227,7 +2332,10 @@ function logSet(){
       if(jb.wt.add) rec.add=true;
       state.workouts.push(rec);
     }
-    jb.reps.forEach(function(r,j){rec.reps.push(r); judged=judgeSet(before+j,jb.wt,r,prev,g,jb.ex)});
+    jb.reps.forEach(function(r,j){
+      var x=judge(before+j,jb.wt,r,prev,g,jb.ex,date); rec.reps.push(r);
+      if(!judged||!/^(ms|pr)/.test(judged.k)) judged=x;
+    });
     var nt=$('#tNote').value.trim(); if(nt&&i===0) rec.note=nt;
     live[i].id=rec.id; all.push({i:i,ex:jb.ex,j:judged});
   });
@@ -2250,11 +2358,13 @@ function undoSet(){
   save(); renderAll(); refreshSetUI(); toast(ssOn()?'Last set removed from both lifts':'Last set removed');
 }
 function finishLift(){
+  var done=laneIds().filter(function(i){return setsDone(i)}).map(laneEx), date=$('#tDate').value;
   live[0].id=''; live[1].id=''; pullPick=['','']; formSlot=''; formSlot2='';
   ['#tEx','#tLb','#tReps','#tNote','#tGoal','#tEx2','#tLb2','#tReps2','#tGoal2'].forEach(function(q){$(q).value=''});
   $('#tSS').checked=false; syncSS(true);
   $('#tSlotNote').hidden=true; $('#tSlotNote2').hidden=true; $('#tLb').placeholder='165 or 45+25'; $('#tLb2').placeholder='65 or 45+20';
   renderLifts(); renderAllLifts(); refreshSetUI(); $('#tEx').focus();
+  msgAnchor=$('#setBox .setrow'); showGameMulti(done.map(function(n){return recapOf(n,date)}).filter(Boolean),12000);
 }
 function syncSS(skipRender){
   var on=ssOn();
