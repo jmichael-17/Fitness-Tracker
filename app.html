@@ -264,6 +264,11 @@ td.r,th.r{text-align:right;padding-right:0}
 .pick-box .opt{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;width:100%;border-radius:16px}
 .pick-box .opt small{font-family:var(--f-body,inherit);font-weight:700;font-size:12px;opacity:.8}
 .bwbtn{align-self:flex-start;margin-top:2px}
+.seg{grid-column:1/-1;display:flex;border:2px solid var(--line);border-radius:999px;overflow:hidden;background:var(--field)}
+.seg button{flex:1 1 0;min-width:0;min-height:40px;border:0;padding:4px 2px;background:transparent;color:var(--ink);font-family:var(--f-display);font-weight:600;font-size:14px;cursor:pointer}
+.seg button+button{border-left:2px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--blue);color:var(--on-fill)}
+.seg button:focus-visible{outline-offset:-4px}
 .gm.show.glide{transition:opacity .25s ease,transform .3s cubic-bezier(.2,1.5,.4,1),top .4s ease,visibility 0s}
 .toast.glide{transition:top .4s ease}
 .setrow{flex-wrap:wrap}
@@ -481,11 +486,13 @@ html:root[data-skin="tavern"]{--bg:#cdb68a;--dot:#bda476;--card:#f6ecd2;--field:
         <div class="field"><label for="tDay">Program day</label><select id="tDay"></select></div>
         <label class="sscheck"><input type="checkbox" id="tSS"><span>Superset: log two lifts together, one set at a time</span></label>
         <div class="field" style="grid-column:span 2"><label for="tEx">Exercise</label><input id="tEx" list="exList" type="text" maxlength="60" placeholder="Bench Press" required autocomplete="off"><datalist id="exList"></datalist></div>
+        <div class="seg" id="pullSeg" role="group" aria-label="Pull-up weight type" hidden><button type="button" data-m="assist">Assist</button><button type="button" data-m="bw" aria-label="Bodyweight">BW</button><button type="button" data-m="add">Added</button></div>
         <div class="field"><label for="tLb">Weight (lb)</label><input id="tLb" type="text" inputmode="decimal" placeholder="165 or 45+25" required autocomplete="off"><button class="btn small ghost bwbtn" type="button" id="bwBtn" hidden>Use bodyweight</button></div>
         <div class="field"><label for="tGoal">Goal (optional)</label><input id="tGoal" type="text" maxlength="12" placeholder="4x5-8" autocomplete="off"></div>
         <div class="ssbox" id="ssBox" hidden>
           <div class="sshead">Superset partner (logged separately, tracked separately)</div>
           <div class="field" style="grid-column:span 2"><label for="tEx2">Exercise B</label><input id="tEx2" list="exList" type="text" maxlength="60" placeholder="Skull Crushers" autocomplete="off"></div>
+          <div class="seg" id="pullSeg2" role="group" aria-label="Pull-up weight type" hidden><button type="button" data-m="assist">Assist</button><button type="button" data-m="bw" aria-label="Bodyweight">BW</button><button type="button" data-m="add">Added</button></div>
           <div class="field"><label for="tLb2">Weight (lb)</label><input id="tLb2" type="text" inputmode="decimal" placeholder="65 or 45+20" autocomplete="off"><button class="btn small ghost bwbtn" type="button" id="bwBtn2" hidden>Use bodyweight</button></div>
           <div class="field"><label for="tGoal2">Goal (optional)</label><input id="tGoal2" type="text" maxlength="12" placeholder="3x8-12" autocomplete="off"></div>
         </div>
@@ -505,7 +512,7 @@ html:root[data-skin="tavern"]{--bg:#cdb68a;--dot:#bda476;--card:#f6ecd2;--field:
 
     <div class="card">
       <h2>Progressive overload</h2>
-      <p style="margin:-6px 0 12px;color:var(--muted);font-size:14px">Each card compares your latest session with the one before it, set by set. Set colors show where you landed against your goal range: green is the top of the range or higher, yellow is inside it, red is below it. Est. 1RM is the heaviest single you could lift, estimated from your best set (weight × (1 + reps ÷ 30)). For pull-ups, the weight is machine assist, so less is better and 0 is bodyweight.</p>
+      <p style="margin:-6px 0 12px;color:var(--muted);font-size:14px">Each card compares your latest session with the one before it, set by set. Set colors show where you landed against your goal range: green is the top of the range or higher, yellow is inside it, red is below it. Est. 1RM is the heaviest single you could lift, estimated from your best set (weight × (1 + reps ÷ 30)). Pull-ups climb one ladder: less assist, then bodyweight, then added weight.</p>
       <div id="lifts"></div>
     </div>
 
@@ -646,7 +653,7 @@ var LOCAL_NOTE='Everything is stored in this browser on this device.';
 var CLOUD_NOTE='Synced to your account. Open Iron Island on any device where you are signed in and your data is there.';
 var KINDS={
   weights:['date','lb'],
-  workouts:['date','day','slot','exercise','goal','lb','bw','plates','reps','note','ea'],
+  workouts:['date','day','slot','exercise','goal','lb','bw','add','plates','reps','note','ea'],
   program:['order','name','exercises']
 };
 function setSync(t){var f=$('#foot'); if(f) f.textContent=t}
@@ -1337,7 +1344,7 @@ function prefillSuperset(dayId,x,pn){
     $(L.lb).placeholder=lr?lastPh(lr):(i?'65 or 45+20':'165 or 45+25');
     parts.push(lr?nm+' '+setText(lr):nm+' (no logs yet)');
   });
-  $('#tNote').value=''; formSlot=x.id; formSlot2=''; $('#tSlotNote2').hidden=true;
+  $('#tNote').value=''; formSlot=x.id; formSlot2=''; pullPick=['','']; $('#tSlotNote2').hidden=true;
   var note=$('#tSlotNote'); note.hidden=false;
   note.textContent='Superset for '+dayShort(dayId)+': '+pn[0]+' + '+pn[1]+'. Last time: '+parts.join(' | ')+'.';
   renderLifts(); refreshSetUI(); $('#tForm').scrollIntoView({block:'center'}); $('#tLb').focus();
@@ -1351,7 +1358,7 @@ function prefillFromSlot(dayId,slotId,choice){
   var i=(ssOn()&&laneEx(0)&&!laneEx(1)&&formSlot!==x.id)?1:0, L=LN[i];
   tDayTouched=true; $('#tDay').value=dayId; $(L.ex).value=choice||altNames(x.name)[0]||x.name; $(L.goal).value=x.goal||'';
   $(L.reps).value=''; $(L.lb).value=''; if(!i) $('#tNote').value='';
-  if(i) formSlot2=x.id; else formSlot=x.id;
+  pullPick[i]=''; if(i) formSlot2=x.id; else formSlot=x.id;
   var lf=lastForSlot(x);
   $(L.lb).placeholder=lf?lastPh(lf.rows[0]):(i?'65 or 45+20':'165 or 45+25');
   var note=$(i?'#tSlotNote2':'#tSlotNote'); note.hidden=false;
@@ -1363,7 +1370,7 @@ function prefillFromSlot(dayId,slotId,choice){
 function startEdit(kind,w){
   editing={kind:kind,id:w.id,draft:kind==='w'
     ?{date:w.date,lb:String(w.lb)}
-    :{date:w.date,day:w.day||'',ex:w.exercise,wStr:w.bw?'BW':String(w.lb),rStr:w.reps.join(', '),goal:w.goal||'',note:w.note||''}};
+    :{date:w.date,day:w.day||'',ex:w.exercise,wStr:w.bw?'BW':String(w.lb),rStr:w.reps.join(', '),goal:w.goal||'',note:w.note||'',kind:w.add?'add':'assist'}};
   renderAll();
 }
 function cancelEdit(){editing={kind:null,id:null,draft:null}; renderAll()}
@@ -1390,11 +1397,12 @@ function saveWeightEdit(id){
 function liftEditor(w){
   var dr=editing.draft;
   var sel=h('select',{id:'ed-day'},dayOptions(dr.day)); sel.addEventListener('change',function(){dr.day=sel.value});
+  var kind=h('select',{id:'ed-kind'},h('option',{value:'assist',selected:dr.kind!=='add'},'Assist'),h('option',{value:'add',selected:dr.kind==='add'},'Added')); kind.addEventListener('change',function(){dr.kind=kind.value});
   var ex=edField(dr,'ex','Exercise','text',{list:'exList',maxlength:'60',autocomplete:'off'});
   return h('div',{class:'editrow'},
     edField(dr,'date','Date','date'),
     h('div',{class:'field'},h('label',{for:'ed-day'},'Program day'),sel),
-    ex,edField(dr,'wStr',isAssist(w.exercise)?'Assisted weight (lb)':'Weight (lb)','text',{autocomplete:'off'}),edField(dr,'rStr','Reps for each set','text',{autocomplete:'off'}),
+    ex,edField(dr,'wStr','Weight (lb)','text',{autocomplete:'off'}),isPull(w.exercise)?h('div',{class:'field'},h('label',{for:'ed-kind'},'Weight is'),kind):null,edField(dr,'rStr','Reps for each set','text',{autocomplete:'off'}),
     edField(dr,'goal','Goal','text',{maxlength:'12'}),edField(dr,'note','Note','text',{maxlength:'140'}),
     h('div',{class:'full'},h('button',{class:'btn small green',type:'button',onclick:function(){saveLiftEdit(w.id)}},'Save'),h('button',{class:'btn small ghost',type:'button',onclick:cancelEdit},'Cancel')));
 }
@@ -1406,7 +1414,7 @@ function saveLiftEdit(id){
   var moved=ex!==w.exercise||(dr.day||'')!==(w.day||'');
   var keepPlates=w.plates&&!wt.bw&&wt.lb===w.lb;
   w.date=date; w.day=dr.day||''; w.exercise=ex; w.goal=String(dr.goal||'').trim()||null;
-  w.lb=wt.lb; w.bw=wt.bw; w.plates=wt.plates||!!keepPlates; w.reps=reps; w.note=String(dr.note||'').trim(); w.ea=isDb(ex);
+  w.lb=wt.lb; w.bw=wt.bw; if(isPull(ex)&&dr.kind==='add'&&wt.lb>0) w.add=true; else delete w.add; w.plates=wt.plates||!!keepPlates; w.reps=reps; w.note=String(dr.note||'').trim(); w.ea=isDb(ex);
   if(moved) w.slot=w.day?matchInDay(ex,w.day):'';
   editing={kind:null,id:null,draft:null}; save(); renderAll(); toast('Saved changes');
 }
@@ -1415,22 +1423,24 @@ function groupExercises(){
   state.workouts.forEach(function(w){
     var k=w.exercise.trim().toLowerCase();
     var e=m[k]||(m[k]={name:w.exercise.trim(),type:w.type,goal:null,days:{}});
-    var d=e.days[w.date]||(e.days[w.date]={date:w.date,vol:0,top:isAssist(w.exercise)?Infinity:0,rows:[],sets:[]});
-    d.vol+=vol(w); d.top=isAssist(w.exercise)?Math.min(d.top,w.lb):Math.max(d.top,w.lb); d.rows.push(w); e.type=w.type; if(w.goal) e.goal=w.goal;
-    w.reps.forEach(function(r){d.sets.push({lb:w.lb,reps:r,bw:!!w.bw})});
+    var d=e.days[w.date]||(e.days[w.date]={date:w.date,vol:0,top:isPull(w.exercise)?-Infinity:0,rows:[],sets:[]});
+    d.vol+=vol(w); var ld=loadOf(w,w.exercise); d.top=Math.max(d.top,ld); d.rows.push(w); e.type=w.type; if(w.goal) e.goal=w.goal;
+    w.reps.forEach(function(r){d.sets.push({lb:ld,reps:r,bw:!!w.bw})});
   });
   return Object.keys(m).map(function(k){
     var e=m[k]; e.list=Object.keys(e.days).map(function(d){return e.days[d]}).sort(function(a,b){return a.date<b.date?-1:1});
     return e;
   }).sort(function(a,b){var x=a.list[a.list.length-1].date,y=b.list[b.list.length-1].date;return x<y?1:x>y?-1:0});
 }
-/* Pull-ups are done on an assisted machine: the logged number is help from the pad, so LESS is harder and 0 is bodyweight.
-   Stored data is unchanged; only how it is read and compared differs. Chin-ups and "Weighted Pull-Ups" keep normal weight rules. */
-function isAssist(n){n=String(n||''); return /\bpull[\s-]?ups?\b/i.test(n)&&!/\bweighted\b/i.test(n)}
-function loadOf(lb,ex){return isAssist(ex)?-lb:lb}
-function dayAssist(d){return !!(d.rows[0]&&isAssist(d.rows[0].exercise))}
-function lastPh(w){return 'Last: '+(isAssist(w.exercise)?lbText(w.lb,w.bw,w.exercise):w.bw?'bodyweight':w.lb)}
-function wtText(w){if(isAssist(w.exercise)) return w.bw||!w.lb?'Bodyweight':num(w.lb,w.lb%1?1:0)+' lb assist'; return (w.bw?'Bodyweight':num(w.lb,w.lb%1?1:0)+' lb')+(w.ea?' each':'')+(w.plates?' (plates)':'')}
+/* Pull-ups: the number is either help from the assist pad (default) or extra weight strapped on (w.add).
+   Both go on one scale, "load": assist is negative, bodyweight is 0, added weight is positive, so higher is always better.
+   Entries with no w.add flag are assist. Chin-ups and anything named "Weighted Pull-Ups" keep normal weight rules. */
+function isPull(n){n=String(n||''); return /\bpull[\s-]?ups?\b/i.test(n)&&!/\bweighted\b/i.test(n)}
+function loadOf(o,ex){return !isPull(ex)?o.lb:(o.bw||!o.lb)?0:o.add?o.lb:-o.lb}
+function dayPull(d){return !!(d.rows[0]&&isPull(d.rows[0].exercise))}
+function pullText(v){return !v?'bodyweight':v>0?'+'+n1(v)+' lb':n1(-v)+' lb assist'}
+function lastPh(w){return 'Last: '+(w.bw?'bodyweight':w.lb)}
+function wtText(w){if(isPull(w.exercise)){var t=pullText(loadOf(w,w.exercise)); return t.charAt(0).toUpperCase()+t.slice(1)} return (w.bw?'Bodyweight':num(w.lb,w.lb%1?1:0)+' lb')+(w.ea?' each':'')+(w.plates?' (plates)':'')}
 function repsText(w){return w.reps.map(function(r){return num(r,r%1?1:0)}).join(', ')}
 function setText(w){return wtText(w)+' – '+repsText(w)}
 function goalHint(e,last){
@@ -1455,14 +1465,14 @@ function spark(vals){
 function n1(x){return num(x,Math.abs(x%1)>1e-9?1:0)}
 function sumReps(d){return d.sets.reduce(function(a,x){return a+x.reps},0)}
 function e1rm(d){
-  if(dayAssist(d)) return 0;
+  if(dayPull(d)) return 0;
   var best=0; d.sets.forEach(function(x){if(!x.bw&&x.lb>0){var v=x.lb*(1+x.reps/30); if(v>best) best=v}});
   return best?Math.round(best):0;
 }
 function sessLabel(d,e){
-  var r=d.rows[0], as=dayAssist(d), w=d.top?n1(d.top)+' lb'+(as?' assist':''):'Bodyweight';
+  var r=d.rows[0], pu=dayPull(d), w=!d.top?'Bodyweight':pu?pullText(d.top):n1(d.top)+' lb';
   var mixed=d.sets.some(function(x){return x.lb!==d.top});
-  return fmtShort(d.date)+' · '+w+(r&&r.ea?' each':'')+(r&&r.plates&&!as?' (plates)':'')+(mixed?(as?' + more assisted sets':' + lighter sets'):'');
+  return fmtShort(d.date)+' · '+w+(r&&r.ea?' each':'')+(r&&r.plates&&!pu?' (plates)':'')+(mixed?(pu&&d.top<=0?' + more assisted sets':' + lighter sets'):'');
 }
 /* While a lift is still being logged, the card compares only the sets done so far with the same sets last time.
    The full verdict (top of range, add weight, etc.) waits until the lift is finished. */
@@ -1471,12 +1481,16 @@ function isLiveLift(e,last){
   var nm=e.name.trim().toLowerCase();
   return laneIds().some(function(i){return laneEx(i).toLowerCase()===nm});
 }
-function assistVerdict(dw,tail){return dw<0?{cls:'up',text:n1(-dw)+' lb less assist'+tail}:{cls:'flat',text:n1(dw)+' lb more assist'+tail+'. Work it back down.'}}
+function pullVerdict(now,was,tail){
+  var d=n1(Math.abs(now-was))+' lb ';
+  if(now>was) return {cls:'up',text:(now<=0?d+'less assist':was>=0?d+'more added weight':'Up from '+pullText(was)+' to '+pullText(now))+tail};
+  return {cls:'flat',text:(was<=0?d+'more assist'+tail+'. Work it back down.':now>=0?d+'less added weight'+tail:'Down from '+pullText(was)+' to '+pullText(now)+tail+'. Work it back up.')};
+}
 function liveVerdict(last,prev){
   var n=last.sets.length, plural=function(x){return Math.abs(x)===1?' rep':' reps'};
   if(!prev) return {cls:'info',text:'First session so far, '+n+(n===1?' set':' sets')+' in'};
   var dw=last.top-prev.top;
-  if(dayAssist(last)&&dw) return assistVerdict(dw,' vs last time');
+  if(dayPull(last)&&dw) return pullVerdict(last.top,prev.top,' vs last time');
   if(dw>0) return {cls:'up',text:'Weight up '+n1(dw)+' lb vs last time'};
   if(dw<0) return {cls:'flat',text:'Weight down '+n1(-dw)+' lb vs last time'};
   var ps=prev.sets.slice(0,n), dr=sumReps(last)-ps.reduce(function(a,x){return a+x.reps},0);
@@ -1489,12 +1503,12 @@ function verdict(e,last,prev){
   if(isLiveLift(e,last)) return liveVerdict(last,prev);
   var g=parseGoal(e.goal), top=last.top;
   var topSets=last.sets.filter(function(x){return x.lb===top}).map(function(x){return x.reps});
-  if(g&&topSets.length&&topSets.every(function(r){return r>=g.hi})) return {cls:'up',text:'Top of range on every set. '+(!dayAssist(last)?'Add weight next time.':top?'Cut the assist next time.':'All bodyweight, so chase more reps next time.')};
+  if(g&&topSets.length&&topSets.every(function(r){return r>=g.hi})) return {cls:'up',text:'Top of range on every set. '+(!dayPull(last)||top>0?'Add weight next time.':top<0?'Cut the assist next time.':'All bodyweight, so start adding weight.')};
   if(!prev) return {cls:'info',text:'First session logged'};
   var dw=top-prev.top;
-  if(dayAssist(last)&&dw){
-    if(dw<0&&g&&topSets.some(function(r){return r<g.lo})) return {cls:'flat',text:n1(-dw)+' lb less assist, some sets under '+g.lo+' reps'};
-    return assistVerdict(dw,'');
+  if(dayPull(last)&&dw){
+    var pv=pullVerdict(top,prev.top,'');
+    return dw>0&&g&&topSets.some(function(r){return r<g.lo})?{cls:'flat',text:pv.text+', some sets under '+g.lo+' reps'}:pv;
   }
   if(dw>0){
     var low=g&&topSets.some(function(r){return r<g.lo});
@@ -1521,7 +1535,7 @@ function setChips(d,g,prev){
     row.append(h('div',{class:'sc'+(d.isPrev?' old':'')+(d.isPrev?'':cls)},
       h('span',{class:'k'},'Set '+(i+1)),h('span',{class:'v'},n1(x.reps)),
       d.isPrev?null:h('span',{class:'d'+dc},dl),
-      x.lb!==d.top?h('span',{class:'w'},n1(x.lb)+' lb'):null));
+      x.lb!==d.top?h('span',{class:'w'},!dayPull(d)?n1(x.lb)+' lb':!x.lb?'BW':x.lb>0?'+'+n1(x.lb)+' lb':n1(-x.lb)+' assist'):null));
   });
   return row;
 }
@@ -2073,7 +2087,7 @@ function liveRec(wt,i){
   var d=$('#tDate').value, nm=norm($(LN[i].ex).value);
   for(var k=0;k<state.workouts.length;k++){
     var w=state.workouts[k];
-    if(w.id===live[i].id) return (w.date===d&&norm(w.exercise)===nm&&w.lb===wt.lb&&!!w.bw===!!wt.bw)?w:null;
+    if(w.id===live[i].id) return (w.date===d&&norm(w.exercise)===nm&&w.lb===wt.lb&&!!w.bw===!!wt.bw&&!!w.add===!!wt.add)?w:null;
   }
   return null;
 }
@@ -2084,24 +2098,24 @@ function prevSession(ex,slotId,date){
   if(!pool.length) return null;
   var d=pool.reduce(function(m,w){return w.date>m?w.date:m},'');
   var sets=[];
-  pool.filter(function(w){return w.date===d}).forEach(function(w){w.reps.forEach(function(r){sets.push({lb:w.lb,bw:!!w.bw,reps:r,ex:w.exercise})})});
+  pool.filter(function(w){return w.date===d}).forEach(function(w){w.reps.forEach(function(r){sets.push({lb:w.lb,bw:!!w.bw,add:!!w.add,reps:r,ex:w.exercise})})});
   return {date:d,sets:sets};
 }
-function lbText(lb,bw,ex){if(isAssist(ex)) return bw||!lb?'bodyweight':num(lb,lb%1?1:0)+' lb assist'; return bw?'bodyweight':num(lb,lb%1?1:0)+' lb'}
+function lbText(o,ex){return isPull(ex)?pullText(loadOf(o,ex)):o.bw?'bodyweight':num(o.lb,o.lb%1?1:0)+' lb'}
 function judgeSet(idx,wt,reps,prev,g,ex){
   var n=idx+1, r=num(reps,reps%1?1:0);
   if(!prev) return {k:'first',tone:'flat',sub:'Set '+n+': '+r+' reps. First time on the books, so this is your baseline.'};
   var p=prev.sets[idx];
   if(!p) return {k:'bonus',tone:'up',sub:'Set '+n+': '+r+' reps. Last time you stopped at '+prev.sets.length+'.'};
   var pr=num(p.reps,p.reps%1?1:0);
-  var as=isAssist(ex), dl=as?loadOf(wt.lb,ex)-loadOf(p.lb,p.ex):wt.bw?0:wt.lb-p.lb;
-  if(dl>0) return {k:as?'assistLess':'heavier',tone:'up',sub:'Set '+n+': '+lbText(wt.lb,wt.bw,ex)+' vs '+lbText(p.lb,p.bw,p.ex)+' last time, '+r+' reps.'};
-  if(dl<0) return {k:as?'assistMore':'lighter',tone:'flat',sub:'Set '+n+': '+lbText(wt.lb,wt.bw,ex)+' vs '+lbText(p.lb,p.bw,p.ex)+' last time, '+r+' reps.'};
+  var pu=isPull(ex), ld=loadOf(wt,ex), dl=pu?ld-loadOf(p,p.ex):wt.bw?0:wt.lb-p.lb;
+  if(dl>0) return {k:pu&&ld<=0?'assistLess':'heavier',tone:'up',sub:'Set '+n+': '+lbText(wt,ex)+' vs '+lbText(p,p.ex)+' last time, '+r+' reps.'};
+  if(dl<0) return {k:pu&&ld<0?'assistMore':'lighter',tone:'flat',sub:'Set '+n+': '+lbText(wt,ex)+' vs '+lbText(p,p.ex)+' last time, '+r+' reps.'};
   var d=reps-p.reps, k=d>0?'more':d<0?'less':'same';
   if((k==='more'||k==='same')&&g&&reps>=g.hi) k='top';
   var sub='Set '+n+': '+r+' reps vs '+pr+' last time'+(d?' ('+(d>0?'+':'\u2212')+num(Math.abs(d),Math.abs(d)%1?1:0)+')':'')+'.';
   if(k==='top') sub='Set '+n+': '+r+' reps, top of your '+g.lo+(g.hi>g.lo?'-'+g.hi:'')+' range'+(d?' ('+(d>0?'+':'\u2212')+num(Math.abs(d),Math.abs(d)%1?1:0)+' vs last time)':'')+'.';
-  if(k==='top'&&as) return {k:wt.lb?'assistTop':'bwTop',tone:'up',sub:sub};
+  if(k==='top'&&pu&&ld<=0) return {k:ld?'assistTop':'bwTop',tone:'up',sub:sub};
   return {k:k,tone:k==='less'?'down':k==='same'?'flat':'up',sub:sub};
 }
 var LINES={
@@ -2115,7 +2129,7 @@ var LINES={
   assistMore:["More assist than last time? That pad is doing your fucking job. Take it back next set.", "You called in extra backup. Last time you hauled more of your own ass up there. Go get it back.", "The machine is getting a better workout than you are. Cut the assist and pull, damn it.", "More help today, huh? Fine. Squeeze every rep, then tell that pad to fuck off next time.", "Last session's you needed less help than this. You gonna let that smug bastard win?", "That pad is carrying you like a drunk friend at 2 a.m. Sober up and pull harder.", "Extra assist. No shame in it, plenty of shame in getting comfortable. Drop it next time.", "You added help, not weight. Earn it back with clean, ugly, hard-ass reps."],
   assistLess:["Less assist than last time! That's more of your own heavy ass going over the bar. Hell yeah.", "You told the pad to fuck off and did the work yourself. Beautiful.", "Less help, more you. Gravity just filed a restraining order.", "Cutting the assist like a goddamn grown-up. Keep peeling it off.", "The machine is getting laid off one plate at a time. Savage work.", "Less assist and you still got up there. Your lats are showing off now.", "That pad is feeling real unneeded right now. Break its heart completely.", "You're hauling more of yourself than last time. Strong as shit. Again."],
   assistTop:["Top of the range! Now drop the assist next time, you don't need that much help.", "Maxed out the reps. That pad is officially dead weight. Cut it down next session.", "Ceiling smashed. Less assist next time, no whining, no negotiating.", "You owned that range. Peel some assist off next time and do it like you mean it.", "Top end, big guy. The pad's been coddling you. Take some of it away next time."],
-  bwTop:["Top of the range with zero help. Just you, the bar and some filthy good pulling.", "Bodyweight, top of the range. Gravity is your bitch now. Chase another rep next time.", "No pad, no help, full range. That's some real-deal shit right there.", "Maxed the range hauling your whole damn self. Next time, squeeze out one more.", "All you, top to bottom. The assist pad is at home updating its resume."],
+  bwTop:["Top of the range with zero help. Just you, the bar and some filthy good pulling.", "Bodyweight, top of the range. Gravity is your bitch now. Strap some weight on next time.", "No pad, no help, full range. That's some real-deal shit right there.", "Maxed the range hauling your whole damn self. Next time, hang a plate off it.", "All you, top to bottom. The assist pad is at home updating its resume."],
   first:["First time logging this one. Let's see what the fuck you've got.", "New lift in the book. Set a good baseline or I'm calling you a pussy next time.", "Fresh meat on the ledger. Next time you'd better beat this shit or else.", "New lift on the books. Welcome to the ledger, rookie. Set the bar high.", "Never done this one before? Cool. Don't embarrass yourself.", "Baseline set. Next time, I expect you to beat it or explain yourself.", "Fresh entry in the log. Treat it like a first date and don't screw it up.", "First time logging this lift. Today's your benchmark, so let's see what you're made of."]
 };
 function showMsg(o){
@@ -2175,8 +2189,9 @@ function logSet(){
     var i=ids[k], ex=laneEx(i), tag=ss?(i?'Lift B: ':'Lift A: '):'';
     if(!ex){toast(ss?'Add both exercises first':'Add the date and exercise first');$(LN[i].ex).focus();return}
     var wt=parseWeight($(LN[i].lb).value), reps=parseReps($(LN[i].reps).value);
-    if(!wt){toast(tag+(isAssist(ex)?'Add the assisted weight first, or 0 for bodyweight':'Add the weight first, like 165 or 45+25'));$(LN[i].lb).focus();return}
+    if(!wt){toast(tag+(isPull(ex)?'Add the '+(pullMode(i)==='add'?'added':'assist')+' weight first, or tap BW':'Add the weight first, like 165 or 45+25'));$(LN[i].lb).focus();return}
     if(!reps||!reps.length){toast(tag+'Enter the reps for this set, like 8');$(LN[i].reps).focus();return}
+    if(isPull(ex)&&wt.lb>0&&pullMode(i)==='add') wt.add=true;
     jobs.push({i:i,ex:ex,wt:wt,reps:reps});
   }
   var day=$('#tDay').value||'', all=[];
@@ -2186,6 +2201,7 @@ function logSet(){
     var prev=prevSession(jb.ex,slot,date), rec=liveRec(jb.wt,i), before=setsDone(i), judged=null;
     if(!rec){
       rec={id:uid(),date:date,day:day,slot:slot,exercise:jb.ex,goal:goalStr,lb:jb.wt.lb,bw:jb.wt.bw,plates:jb.wt.plates,reps:[],note:'',ea:isDb(jb.ex)};
+      if(jb.wt.add) rec.add=true;
       state.workouts.push(rec);
     }
     jb.reps.forEach(function(r,j){rec.reps.push(r); judged=judgeSet(before+j,jb.wt,r,prev,g,jb.ex)});
@@ -2211,7 +2227,7 @@ function undoSet(){
   save(); renderAll(); refreshSetUI(); toast(ssOn()?'Last set removed from both lifts':'Last set removed');
 }
 function finishLift(){
-  live[0].id=''; live[1].id=''; formSlot=''; formSlot2='';
+  live[0].id=''; live[1].id=''; pullPick=['','']; formSlot=''; formSlot2='';
   ['#tEx','#tLb','#tReps','#tNote','#tGoal','#tEx2','#tLb2','#tReps2','#tGoal2'].forEach(function(q){$(q).value=''});
   $('#tSS').checked=false; syncSS(true);
   $('#tSlotNote').hidden=true; $('#tSlotNote2').hidden=true; $('#tLb').placeholder='165 or 45+25'; $('#tLb2').placeholder='65 or 45+20';
@@ -2223,7 +2239,7 @@ function syncSS(skipRender){
   $('#setBox .setrow').classList.toggle('ss',on);
   $('label[for=tEx]').textContent=on?'Exercise A':'Exercise';
   $('#setDone').textContent=on?'Finish superset':'Finish lift';
-  if(!on){['#tEx2','#tLb2','#tReps2','#tGoal2'].forEach(function(q){$(q).value=''}); formSlot2=''; live[1].id=''; $('#tSlotNote2').hidden=true}
+  if(!on){['#tEx2','#tLb2','#tReps2','#tGoal2'].forEach(function(q){$(q).value=''}); formSlot2=''; pullPick[1]=''; live[1].id=''; $('#tSlotNote2').hidden=true}
   if(!skipRender){renderLifts(); refreshSetUI()}
 }
 function laneHint(i,n){
@@ -2232,7 +2248,34 @@ function laneHint(i,n){
   var prev=prevSession(ex,curSlot(i),date);
   if(!prev) return 'No earlier session for this lift, so today sets the baseline.';
   var p=prev.sets[n];
-  return p?'Last time, set '+(n+1)+': '+num(p.reps,p.reps%1?1:0)+' reps at '+lbText(p.lb,p.bw,p.ex)+'.':'Last time you did '+prev.sets.length+' sets. Anything more is a bonus.';
+  return p?'Last time, set '+(n+1)+': '+num(p.reps,p.reps%1?1:0)+' reps at '+lbText(p,p.ex)+'.':'Last time you did '+prev.sets.length+' sets. Anything more is a bonus.';
+}
+/* Assist / BW / Added switch. With no choice made yet it follows the last logged session, so it is usually already right. */
+var pullPick=['',''];
+function pullMode(i){
+  if(pullPick[i]) return pullPick[i];
+  var nm=norm(laneEx(i)), last=null;
+  state.workouts.forEach(function(w){if(norm(w.exercise)===nm&&loadOf(w,w.exercise)&&(!last||w.date>=last.date)) last=w});
+  return last&&last.add?'add':'assist';
+}
+function syncPull(i){
+  var on=isPull(laneEx(i)), f=$(LN[i].lb), seg=$(i?'#pullSeg2':'#pullSeg'), dflt=i?'65 or 45+20':'165 or 45+25';
+  seg.hidden=!on;
+  if(!on){
+    $('label[for='+f.id+']').textContent='Weight (lb)';
+    if(f.dataset.pull){delete f.dataset.pull; f.placeholder=dflt}
+    return;
+  }
+  var v=parseWeight(f.value), m=v&&!v.lb?'bw':pullMode(i);
+  f.dataset.pull='1'; f.placeholder=m==='add'?'25':'10';
+  $('label[for='+f.id+']').textContent=m==='add'?'Added (lb)':m==='bw'?'Weight (lb)':'Assist (lb)';
+  seg.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.m===m))});
+}
+function pickPull(i,m){
+  var f=$(LN[i].lb), v=parseWeight(f.value);
+  if(m==='bw'){f.value='bodyweight'; syncPull(i); $(LN[i].reps).focus(); return}
+  if(v&&(!v.lb||pullMode(i)!==m)) f.value='';
+  pullPick[i]=m; syncPull(i); f.focus();
 }
 function refreshSetUI(){
   if(!$('#setBox')) return;
@@ -2250,15 +2293,10 @@ function refreshSetUI(){
       box.append(line);
     });
   });
-  [0,1].forEach(function(i){
-    var as=isAssist(laneEx(i)), f=$(LN[i].lb), dflt=i?'65 or 45+20':'165 or 45+25';
-    $('label[for='+f.id+']').textContent=as?'Assisted weight (lb)':'Weight (lb)';
-    if(as&&f.placeholder===dflt) f.placeholder='10, or 0 for none';
-    else if(!as&&/assist|for none/.test(f.placeholder)) f.placeholder=dflt;
-  });
+  syncPull(0); syncPull(1);
   [0,1].forEach(function(i){
     var b=$(i?'#bwBtn2':'#bwBtn'); if(!b) return;
-    b.hidden=!((i===0||ss)&&/\b(pull|chin)[\s-]?ups?\b/i.test($(LN[i].ex).value));
+    b.hidden=!((i===0||ss)&&/\b(pull|chin)[\s-]?ups?\b/i.test($(LN[i].ex).value)&&!isPull($(LN[i].ex).value));
   });
   var n=Math.max.apply(null,ns), any=ns.reduce(function(a,b){return a+b},0);
   $('#setNo').textContent='Set '+(n+1); $('#setBtn').textContent=ss?'Log set '+(n+1)+' for both':'Log set '+(n+1);
@@ -2380,10 +2418,14 @@ function init(){
   });
   $('#tForm').addEventListener('submit',function(e){e.preventDefault(); logSet()});
   var liveDeb=null; function liveSoon(){clearTimeout(liveDeb); liveDeb=setTimeout(function(){renderLifts(); renderAllLifts()},250)}
-  $('#tEx').addEventListener('input',function(){formSlot=''; $('#tSlotNote').hidden=true; refreshSetUI(); liveSoon()});
-  $('#tEx2').addEventListener('input',function(){formSlot2=''; $('#tSlotNote2').hidden=true; refreshSetUI(); liveSoon()});
+  $('#tEx').addEventListener('input',function(){formSlot=''; pullPick[0]=''; $('#tSlotNote').hidden=true; refreshSetUI(); liveSoon()});
+  $('#tEx2').addEventListener('input',function(){formSlot2=''; pullPick[1]=''; $('#tSlotNote2').hidden=true; refreshSetUI(); liveSoon()});
   $('#tSS').addEventListener('change',function(){syncSS()});
   [['#bwBtn','#tLb'],['#bwBtn2','#tLb2']].forEach(function(p){$(p[0]).addEventListener('click',function(){$(p[1]).value='bodyweight'; $('#tReps'+(p[1]==='#tLb2'?'2':'')).focus()})});
+  [0,1].forEach(function(i){
+    $(i?'#pullSeg2':'#pullSeg').addEventListener('click',function(e){var b=e.target.closest('button'); if(b) pickPull(i,b.dataset.m)});
+    $(LN[i].lb).addEventListener('input',function(){if(isPull(laneEx(i))) syncPull(i)});
+  });
   $('#tDate').addEventListener('change',refreshSetUI);
   $('#setUndo').addEventListener('click',undoSet);
   $('#setDone').addEventListener('click',finishLift);
